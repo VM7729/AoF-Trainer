@@ -80,7 +80,8 @@ kbd{background:#0b101b;border:1px solid var(--line);border-radius:4px;padding:0 
 table.sum{border-collapse:collapse;font-size:12px;margin-top:6px}
 table.sum th,table.sum td{border:1px solid var(--line);padding:3px 7px;text-align:center}
 table.sum th{background:var(--panel2);color:var(--mut);font-weight:600}
-table.sum td.c{cursor:pointer}table.sum td.c:hover{background:#26325a}table.sum td.sel{outline:2px solid var(--gold)}
+table.sum td.c{cursor:pointer}
+table.rv{border-collapse:collapse;width:100%;font-size:13px}table.rv th,table.rv td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left}table.rv th{color:var(--mut);font-weight:600;position:sticky;top:0;background:var(--panel)}table.rv tr.row{cursor:pointer}table.rv tr.row:hover{background:#202a44}table.rv tr.sel{background:#26325a}table.rv td.num{text-align:right}table.sum td.c:hover{background:#26325a}table.sum td.sel{outline:2px solid var(--gold)}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--mut);margin:6px 0 0;flex-wrap:wrap}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:5px}
 #cell-info{min-height:84px}
@@ -93,6 +94,7 @@ table.sum td.c{cursor:pointer}table.sum td.c:hover{background:#26325a}table.sum 
   <h1>AoF <span>Trainer</span></h1>
   <nav>
     <button data-tab="play" class="act">Play</button>
+    <button data-tab="review">Review</button>
     <button data-tab="charts">Charts</button>
     <button data-tab="about">About &amp; method</button>
   </nav>
@@ -142,6 +144,27 @@ table.sum td.c{cursor:pointer}table.sum td.c:hover{background:#26325a}table.sum 
     <div class="panel"><h3>Hand log</h3><div id="hist"></div></div>
   </aside>
  </div>
+</section>
+
+<!-- ================= REVIEW ================= -->
+<section id="tab-review" class="tab">
+  <div class="chartwrap">
+    <div>
+      <div class="panel"><h3>Leaks by spot (this session)</h3><div id="rvSpots" style="overflow:auto"></div></div>
+      <div class="panel"><h3>Decisions</h3>
+        <div class="ctl" style="margin-bottom:6px">
+          <label><input type="checkbox" id="rvOnly" checked> mistakes only</label>
+          <label>Sort <select id="rvSort"><option value="cost">by cost</option><option value="time">newest first</option></select></label>
+          <button id="rvCopy">Copy as text</button><span id="rvCopied" class="mut"></span>
+        </div>
+        <div id="rvList" style="max-height:520px;overflow:auto"></div>
+      </div>
+    </div>
+    <div>
+      <div class="panel"><h3 id="rvTitle">Selected decision</h3><div id="rvInfo" class="mut">Click a decision to see the chart for that spot, with your hand outlined.</div><div id="rvGrid" style="margin-top:10px"></div>
+      <div class="legend"><span><i style="background:var(--on)"></i>play (shove/call)</span><span><i style="background:var(--off)"></i>fold</span></div></div>
+    </div>
+  </div>
 </section>
 
 <!-- ================= CHARTS ================= -->
@@ -559,7 +582,7 @@ function getSolution(P,onProg){
   const p=A.solveAsync(P,P.iters,onProg).then(sol=>{cache.set(key,sol);inflight.delete(key);if(cache.size>14)cache.delete(cache.keys().next().value);return sol;},e=>{inflight.delete(key);throw e;});
   inflight.set(key,p);return p;
 }
-const G={sol:null,solNash:null,button:-1,token:0,busy:false,awaiting:null,solveTok:0,
+const G={decisions:[],sol:null,solNash:null,button:-1,token:0,busy:false,awaiting:null,solveTok:0,
   stats:{hands:0,net:0,adj:0,fees:0,dec:0,good:0,loss:0,hints:0,jp:0},hist:[]};
 function setStatus(txt,prog){ $('#stTxt').textContent=txt; $('#bar i').style.width=(prog==null?0:Math.round(prog*100))+'%'; }
 
@@ -669,6 +692,8 @@ async function dealHand(){
       heroDone=true; G.stats.dec++; if(ok)G.stats.good++; G.stats.loss+=loss;
       const eq=f>0.96?'all-in/call':f<0.04?'fold':'mixed '+Math.round(f*100)+'%';
       $('#hint').innerHTML=(ok?'<span class="good">✓ In line with equilibrium.</span>':'<span class="bad">✗ Equilibrium disagrees — cost about '+fmt(loss)+' bb.</span>')+' <span class="mut">'+A.CLS[h].name+': equilibrium '+eq+' · EV of '+(state.first<0?'shoving':'calling')+' vs folding '+fmtSigned(dEV)+' bb.</span>';
+      const spot=state.first<0?names[idx]+' open shove':names[idx]+' vs '+names[state.first]+' shove'+(state.callers>0?' + caller':'');
+      G.decisions.push({no:G.stats.hands+1,spot,hand:A.CLS[h].name,h,act,f,dEV,loss,ok,nodeF:node.f,facing:state.first>=0,mode:S.mode==='gg'?'GG':'Nash',n:S.n,stack:S.stack});
       renderLast(heroRec,names); await sleep(150);
     } else {
       await sleep(heroDone?Math.min(S.speed,130):S.speed); if(tok!==G.token)return;
@@ -719,7 +744,7 @@ function renderStats(){
   $('#stats').innerHTML=rows.map(r=>'<span>'+r[0]+'</span><b>'+r[1]+'</b>').join('');
   $('#hist').innerHTML=G.hist.map(x=>'<div>'+x+'</div>').join('');
 }
-$('#btnReset').onclick=()=>{G.stats={hands:0,net:0,adj:0,fees:0,dec:0,good:0,loss:0,hints:0,jp:0};G.hist=[];renderStats();};
+$('#btnReset').onclick=()=>{G.stats={hands:0,net:0,adj:0,fees:0,dec:0,good:0,loss:0,hints:0,jp:0};G.hist=[];G.decisions=[];renderStats();renderReview();};
 $('#btnDeal').onclick=()=>dealHand();
 function buildPosOptions(){
   const names=A.posNames(S.n), sel=$('#oPos'); const cur=S.heroPos; sel.innerHTML='<option value="rot">Rotate each hand</option>'+names.map((nm,i)=>'<option value="'+i+'">Always '+nm+'</option>').join('');
@@ -787,8 +812,41 @@ $('#cSpot').onchange=e=>{C.spot=e.target.value; C.m=false; updateMBox(); renderC
 $('#cM').onchange=e=>{C.m=e.target.checked; renderCharts();};
 $('#cCmp').onchange=e=>{C.cmp=e.target.checked; renderCharts();};
 
+
+// ---------------- review ----------------
+const RV={sel:null};
+function actWord(d,a){return a==='allin'?(d.facing?'call':'shove'):'fold';}
+function eqWord(d){return d.f>0.96?(d.facing?'call':'shove'):d.f<0.04?'fold':'mix '+Math.round(d.f*100)+'%';}
+function renderReview(){
+  const D=G.decisions;
+  if(!D.length){$('#rvSpots').innerHTML='<span class="mut">No decisions yet. Play some hands first.</span>';$('#rvList').innerHTML='';return;}
+  const by=new Map(); for(const d of D){const k=d.spot; if(!by.has(k))by.set(k,{n:0,m:0,loss:0}); const o=by.get(k); o.n++; if(!d.ok)o.m++; o.loss+=d.loss;}
+  const rows=[...by.entries()].sort((a,b)=>b[1].loss-a[1].loss||b[1].m-a[1].m);
+  const tot=D.reduce((a,d)=>a+d.loss,0);
+  $('#rvSpots').innerHTML='<table class="rv"><tr><th>Spot</th><th class="num">Decisions</th><th class="num">Mistakes</th><th class="num">EV lost (bb)</th><th class="num">Share</th></tr>'+rows.map(([k,o])=>'<tr><td>'+k+'</td><td class="num">'+o.n+'</td><td class="num">'+o.m+'</td><td class="num">'+fmt(o.loss)+'</td><td class="num">'+(tot>0?Math.round(o.loss/tot*100)+'%':'–')+'</td></tr>').join('')+'</table>';
+  let list=D.map((d,i)=>Object.assign({i},d)); if($('#rvOnly').checked)list=list.filter(d=>!d.ok);
+  if($('#rvSort').value==='cost')list.sort((a,b)=>b.loss-a.loss); else list.reverse();
+  $('#rvList').innerHTML=list.length?'<table class="rv"><tr><th>#</th><th>Hand</th><th>Spot</th><th>You</th><th>Equilibrium</th><th class="num">Cost (bb)</th></tr>'+list.map(d=>'<tr class="row'+(RV.sel===d.i?' sel':'')+'" data-i="'+d.i+'"><td>'+d.no+'</td><td><b>'+d.hand+'</b></td><td>'+d.spot+'</td><td class="'+(d.ok?'good':'bad')+'">'+actWord(d,d.act)+'</td><td>'+eqWord(d)+'</td><td class="num">'+(d.loss>0.0049?fmt(d.loss):'0')+'</td></tr>').join('')+'</table>':'<span class="mut">No mistakes this session. 🎯</span>';
+  if(RV.sel!=null&&D[RV.sel])showReview(RV.sel);
+}
+function showReview(i){
+  const d=G.decisions[i]; if(!d)return; RV.sel=i;
+  $('#rvTitle').textContent='#'+d.no+' · '+d.hand+' · '+d.spot;
+  $('#rvInfo').innerHTML='You chose <b>'+actWord(d,d.act)+'</b> · equilibrium: <b>'+eqWord(d)+'</b><br>EV of '+(d.facing?'calling':'shoving')+' vs folding: <b class="'+(d.dEV>0?'good':'bad')+'">'+fmtSigned(d.dEV)+' bb</b>'+(d.ok?'':' · this cost you <b class="bad">'+fmt(d.loss)+' bb</b>')+'<br><span class="mut">'+d.n+' players · '+d.stack+'bb · '+(d.mode==='GG'?'GGPoker-style':'pure equilibrium')+'</span>';
+  renderGrid($('#rvGrid'),d.nodeF,{highlight:d.h});
+  $$('#rvList tr.row').forEach(r=>r.classList.toggle('sel',+r.dataset.i===i));
+}
+$('#rvList').addEventListener('click',e=>{const r=e.target.closest('tr.row'); if(r)showReview(+r.dataset.i);});
+$('#rvOnly').onchange=renderReview; $('#rvSort').onchange=renderReview;
+$('#rvCopy').onclick=async()=>{
+  const D=G.decisions.filter(d=>!d.ok).sort((a,b)=>b.loss-a.loss);
+  const txt='AoF session review — '+G.decisions.length+' decisions, '+D.length+' mistakes, '+fmt(G.decisions.reduce((a,d)=>a+d.loss,0))+' bb EV lost\n'+D.map(d=>'#'+d.no+' '+d.hand+' | '+d.spot+' | you: '+actWord(d,d.act)+' | eq: '+eqWord(d)+' | cost '+fmt(d.loss)+' bb').join('\n');
+  try{await navigator.clipboard.writeText(txt);$('#rvCopied').textContent='Copied';}catch(e){$('#rvCopied').textContent='Copy blocked by browser';}
+  setTimeout(()=>$('#rvCopied').textContent='',2000);
+};
+
 // ---------------- tabs & wiring ----------------
-$$('nav button').forEach(b=>b.onclick=()=>{ $$('nav button').forEach(x=>x.classList.toggle('act',x===b)); $$('.tab').forEach(t=>t.classList.toggle('act',t.id==='tab-'+b.dataset.tab)); if(b.dataset.tab==='charts')renderCharts(); });
+$$('nav button').forEach(b=>b.onclick=()=>{ $$('nav button').forEach(x=>x.classList.toggle('act',x===b)); $$('.tab').forEach(t=>t.classList.toggle('act',t.id==='tab-'+b.dataset.tab)); if(b.dataset.tab==='charts')renderCharts(); if(b.dataset.tab==='review')renderReview(); });
 ['sN','sStack','sAnte','sMode','sRake','sCap','sJP','sFee','sIt'].forEach(id=>$('#'+id).addEventListener('change',onSettingsChanged));
 $('#sMode').addEventListener('change',()=>{G.stats.fees=0;renderStats();});
 readSettings(); buildSeats(); renderStats(); refreshSolution();
